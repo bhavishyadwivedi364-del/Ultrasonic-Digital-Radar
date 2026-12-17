@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Ultrasonic Radar - with Buzzer</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: linear-gradient(135deg, #0a0a2a, #1a1a3a); min-height: 100vh; color: white; padding: 20px; transition: background 0.2s; }
+        body.alert-active { background: linear-gradient(135deg, #2a0a0a, #3a1a1a); }
+        .container { max-width: 1200px; margin: 0 auto; }
+        h1 { text-align: center; margin-bottom: 20px; color: #00d2ff; }
+        .connect-btn { text-align: center; padding: 15px; border-radius: 10px; margin-bottom: 20px; cursor: pointer; font-weight: bold; font-size: 1.2rem; background: rgba(255,0,0,0.2); color: #f00; border: 2px solid #f00; transition: 0.3s; }
+        .connect-btn:hover { transform: scale(1.02); }
+        .connect-btn.connected { background: rgba(0,255,0,0.2); color: #0f0; border-color: #0f0; }
+        .stats { display: grid; grid-template-columns: repeat(4,1fr); gap: 15px; margin-bottom: 20px; }
+        @media (max-width: 768px) { .stats { grid-template-columns: repeat(2,1fr); } }
+        .stat-card { background: rgba(0,0,0,0.5); border-radius: 15px; padding: 15px; text-align: center; }
+        .stat-number { font-size: 2rem; font-weight: bold; color: #00d2ff; }
+        .stat-label { font-size: 0.8rem; opacity: 0.8; margin-top: 5px; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+        @media (max-width: 768px) { .grid { grid-template-columns: 1fr; } }
+        .card { background: rgba(255,255,255,0.1); backdrop-filter: blur(10px); border-radius: 20px; padding: 20px; border: 1px solid rgba(255,255,255,0.1); }
+        .card h3 { margin-bottom: 15px; color: #00d2ff; }
+        canvas { background: #0a0a2a; border-radius: 50%; display: block; margin: 0 auto; max-width: 100%; }
+        .distance-value { font-size: 3rem; text-align: center; margin: 15px 0; font-family: monospace; }
+        .gauge-bar { height: 30px; background: rgba(255,255,255,0.2); border-radius: 15px; overflow: hidden; margin: 15px 0; }
+        .gauge-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #0f0, #ff0, #f00); transition: width 0.1s; }
+        .buzzer-status { display: flex; align-items: center; gap: 15px; justify-content: center; padding: 10px; background: rgba(0,0,0,0.3); border-radius: 10px; margin-top: 10px; }
+        .buzzer-dot { width: 20px; height: 20px; border-radius: 50%; background: #555; transition: 0.1s; }
+        .buzzer-dot.active { background: #ff0; box-shadow: 0 0 20px #ff0; }
+        .buzzer-dot.idle { background: #0f0; }
+        .log-container { max-height: 250px; overflow-y: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+        th, td { padding: 6px; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.1); }
+        th { color: #00d2ff; position: sticky; top: 0; background: rgba(0,0,0,0.8); }
+        .alert-row { background: rgba(255,0,0,0.3); animation: blinkRow 0.5s infinite; }
+        @keyframes blinkRow { 0% { background: rgba(255,0,0,0.3); } 100% { background: rgba(255,0,0,0.6); } }
+        .controls { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 20px; }
+        button { background: #00d2ff; border: none; padding: 10px 20px; border-radius: 8px; color: white; cursor: pointer; transition: 0.2s; }
+        button:hover { background: #3a7bd5; transform: scale(1.02); }
+        .threshold-control { display: flex; align-items: center; gap: 15px; justify-content: center; margin-bottom: 15px; flex-wrap: wrap; }
+        input[type="range"] { flex: 1; min-width: 200px; }
+        .alert-badge { background: #f00; padding: 5px 10px; border-radius: 20px; animation: pulse 0.5s infinite; display: inline-block; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>🛰️ ULTRASONIC DIGITAL RADAR UI</h1>
+    <div class="connect-btn" id="connectBtn" onclick="connectSerial()">🔌 CLICK TO CONNECT TO ARDUINO</div>
+    <div class="stats">
+        <div class="stat-card"><div class="stat-number" id="totalDetections">0</div><div class="stat-label">📊 Total Detections</div></div>
+        <div class="stat-card"><div class="stat-number" id="alertCount">0</div><div class="stat-label">⚠️ Alerts</div></div>
+        <div class="stat-card"><div class="stat-number" id="statusText">--</div><div class="stat-label">📡 System Status</div></div>
+        <div class="stat-card"><div class="stat-number" id="currentDist">--</div><div class="stat-label">📏 Current Distance</div></div>
+    </div>
+    <div class="grid">
+        <div class="card">
+            <h3>📡 RADAR SWEEP</h3>
+            <canvas id="radarCanvas" width="400" height="400"></canvas>
+            <div class="gauge-bar"><div class="gauge-fill" id="gaugeFill"></div></div>
+            <div class="distance-value" id="distanceValue">-- cm</div>
+            <div id="alertMessage" style="text-align:center;"></div>
+            <div class="buzzer-status"><span>🔊 Buzzer:</span><div class="buzzer-dot idle" id="buzzerDot"></div><span id="buzzerText">Idle</span></div>
+        </div>
+        <div class="card">
+            <h3>📝 TIMESTAMPED DETECTION LOGS</h3>
+            <div class="log-container"><table><thead><tr><th>Time</th><th>Distance</th><th>Status</th></tr></thead><tbody id="logBody"><tr><td colspan="3">Waiting for data...</td></tr></tbody></table></div>
+        </div>
+    </div>
+    <div class="card">
+        <h3>⚙️ SETTINGS</h3>
+        <div class="threshold-control"><span>🎯 Alert Threshold:</span><input type="range" id="thresholdSlider" min="5" max="100" value="20" step="1"><span id="thresholdValue">20</span> cm</div>
+        <div class="controls">
+            <button onclick="setThreshold(10)">10 cm</button><button onclick="setThreshold(20)">20 cm</button><button onclick="setThreshold(30)">30 cm</button><button onclick="setThreshold(50)">50 cm</button><button onclick="clearLogs()">🗑️ Clear Logs</button><button onclick="exportLogs()">📥 Export CSV</button>
+        </div>
+    </div>
+</div>
+<script>
+    let port, reader;
+    let currentDistance = null;
+    let threshold = 20;
+    let totalDetections = 0;
+    let alertCount = 0;
+    let logs = [];
+    let angle = 0;
+    let isAlertActive = false;
+    let lastDetectionCount = 0;
+    let lastLoggedState = "";
+
+    const canvas = document.getElementById('radarCanvas');
+    const ctx = canvas.getContext('2d');
+
+    async function connectSerial() {
+        try {
+            if (!("serial" in navigator)) throw new Error("Web Serial is not supported. Use Chrome or Edge on desktop.");
+            port = await navigator.serial.requestPort();
+            await port.open({ baudRate: 9600 });
+            document.getElementById('connectBtn').innerHTML = '✅ CONNECTED - READING DATA';
+            document.getElementById('connectBtn').className = 'connect-btn connected';
+            reader = port.readable.getReader();
+            readSerialData();
+        } catch (err) {
+            console.error('Connection error:', err);
+            document.getElementById('connectBtn').innerHTML = '❌ FAILED - CLICK TO RETRY';
+            document.getElementById('connectBtn').className = 'connect-btn';
+        }
+    }
+
+    async function readSerialData() {
+        let buffer = '';
+        try {
+            while (port && port.readable) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buffer += new TextDecoder().decode(value);
+                const lines = buffer.split(/\r?\n/);
+                buffer = lines.pop();
+                for (let line of lines) {
+                    line = line.trim();
+                    if (line && !line.includes('===') && !line.startsWith('Time')) parseData(line);
+                }
+            }
+        } catch (err) {
+            console.error('Read error:', err);
+            document.getElementById('connectBtn').innerHTML = '❌ CONNECTION LOST - CLICK TO RECONNECT';
+            document.getElementById('connectBtn').className = 'connect-btn';
+        } finally {
+            if (reader) { try { reader.releaseLock(); } catch (_) {} }
+        }
+    }
+
+    function parseData(data) {
+        const parts = data.split(',');
+        if (parts.length < 4) return;
+        const distance = parts[1] === 'NO_OBJECT' ? null : Number.parseFloat(parts[1]);
+        const detectionNumber = Number.parseInt(parts[2], 10);
+        const sensorState = parts[3].trim();
+        if (distance !== null && (!Number.isFinite(distance) || distance <= 0 || distance >= 400)) return;
+        if (!Number.isFinite(detectionNumber)) return;
+        updateDisplay(distance, sensorState, detectionNumber);
+    }
+
+    function updateDisplay(distance, sensorState, detectionNumber) {
+        currentDistance = distance;
+        // The Arduino firmware is authoritative for the physical buzzer/LED alert.
+        // The slider changes the browser's visual threshold only.
+        const sensorAlert = sensorState === 'ALERT';
+        const visualAlert = distance !== null && distance < threshold;
+        const isAlert = sensorAlert || visualAlert;
+        const isWorking = distance !== null;
+
+        document.getElementById('distanceValue').textContent = isWorking ? distance.toFixed(1) + ' cm' : '-- cm';
+        document.getElementById('currentDist').textContent = isWorking ? distance.toFixed(1) + ' cm' : '--';
+        const percent = isWorking ? Math.max(0, Math.min(100, 100 - (distance / 200) * 100)) : 0;
+        document.getElementById('gaugeFill').style.width = percent + '%';
+
+        const alertMsg = document.getElementById('alertMessage');
+        const statusSpan = document.getElementById('statusText');
+        const buzzerDot = document.getElementById('buzzerDot');
+        const buzzerText = document.getElementById('buzzerText');
+
+        if (sensorAlert) {
+            alertMsg.innerHTML = '<div class="alert-badge">⚠️ ALERT! OBJECT TOO CLOSE! ⚠️</div>';
+            statusSpan.textContent = 'ALERT!';
+            document.body.classList.add('alert-active');
+            isAlertActive = true;
+            buzzerDot.className = 'buzzer-dot active';
+            buzzerText.textContent = '🔊 BEEPING (Alert!)';
+        } else if (isWorking) {
+            alertMsg.innerHTML = visualAlert
+                ? '<div class="alert-badge">⚠️ VISUAL THRESHOLD REACHED</div>'
+                : '<span style="color:#0f0;">✓ System Monitoring</span>';
+            statusSpan.textContent = visualAlert ? 'NEAR' : 'Active';
+            document.body.classList.toggle('alert-active', visualAlert);
+            isAlertActive = visualAlert;
+            // Firmware beeps in WORKING mode too, with a distance-dependent interval.
+            buzzerDot.className = distance <= 50 ? 'buzzer-dot active' : 'buzzer-dot idle';
+            buzzerText.textContent = distance <= 50 ? '🔊 Beeping (working)' : 'Idle (far)';
+        } else {
+            alertMsg.innerHTML = '<span style="color:#888;">No object detected</span>';
+            statusSpan.textContent = 'Idle';
+            document.body.classList.remove('alert-active');
+            isAlertActive = false;
+            buzzerDot.className = 'buzzer-dot idle';
+            buzzerText.textContent = 'Idle';
+        }
+
+        // Detection# is supplied by the Arduino sketch; do not count every 10 Hz sample as a new object.
+        totalDetections = Math.max(totalDetections, detectionNumber);
+        document.getElementById('totalDetections').textContent = totalDetections;
+
+        const stateKey = sensorState + ':' + (distance === null ? 'NONE' : Math.round(distance / 5));
+        const isNewDetection = detectionNumber > lastDetectionCount;
+        const stateChanged = stateKey !== lastLoggedState;
+        if (isWorking && (isNewDetection || stateChanged)) {
+            const now = new Date();
+            logs.unshift({
+                time: now.toLocaleTimeString(),
+                distance: distance.toFixed(1),
+                isAlert: sensorAlert,
+                status: sensorAlert ? 'ALERT' : 'OK'
+            });
+            if (logs.length > 30) logs.pop();
+            if (sensorAlert && stateChanged) alertCount++;
+            document.getElementById('alertCount').textContent = alertCount;
+            updateLogTable();
+        }
+        lastDetectionCount = Math.max(lastDetectionCount, detectionNumber);
+        lastLoggedState = stateKey;
+    }
+
+    function updateLogTable() {
+        const tbody = document.getElementById('logBody');
+        if (logs.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="3">No detections yet...</td></tr>';
+            return;
+        }
+        tbody.innerHTML = logs.map(log => `
+            <tr class="${log.isAlert ? 'alert-row' : ''}">
+                <td>${log.time}</td><td>${log.distance} cm</td><td>${log.status === 'ALERT' ? '⚠️ ALERT' : '✓ OK'}</td>
+            </tr>`).join('');
+    }
+
+    function setThreshold(val) {
+        threshold = Number(val);
+        document.getElementById('thresholdSlider').value = threshold;
+        document.getElementById('thresholdValue').textContent = threshold;
+        if (currentDistance !== null) {
+            const visualAlert = currentDistance < threshold;
+            document.body.classList.toggle('alert-active', visualAlert || isAlertActive);
+        }
+    }
+
+    function clearLogs() {
+        logs = [];
+        alertCount = 0;
+        document.getElementById('alertCount').textContent = '0';
+        updateLogTable();
+    }
+
+    function exportLogs() {
+        if (logs.length === 0) { alert('No logs to export'); return; }
+        const csv = "Time,Distance (cm),Alert Status\n" +
+            logs.map(l => `${l.time},${l.distance},${l.status}`).join('\n');
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `radar_logs_${Date.now()}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+    }
+
+    function drawRadar() {
+        const w = canvas.width, h = canvas.height;
+        const cx = w / 2, cy = h / 2;
+        const maxR = w / 2 - 20;
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = '#0a0a2a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#00d2ff';
+        ctx.lineWidth = 0.5;
+        for (let i = 1; i <= 4; i++) {
+            ctx.beginPath();
+            ctx.arc(cx, cy, (maxR / 4) * i, 0, 2 * Math.PI);
+            ctx.stroke();
+        }
+        for (let i = 0; i < 8; i++) {
+            const radLine = (i * Math.PI * 2) / 8;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(cx + Math.cos(radLine) * maxR, cy + Math.sin(radLine) * maxR);
+            ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        ctx.font = '8px monospace';
+        for (let i = 1; i <= 4; i++) {
+            const r = (maxR / 4) * i;
+            ctx.fillText((100 - (i - 1) * 25) + 'cm', cx + r - 15, cy + 5);
+        }
+        // Animated UI sweep is decorative; the fixed HC-SR04 does not report an angle.
+        angle = (angle + 5) % 360;
+        const rad = angle * Math.PI / 180;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(rad) * maxR, cy + Math.sin(rad) * maxR);
+        ctx.strokeStyle = isAlertActive ? '#f00' : '#0f0';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        if (currentDistance !== null && currentDistance <= 250 && currentDistance > 0) {
+            const r = (currentDistance / 250) * maxR;
+            const x = cx + Math.cos(rad) * r;
+            const y = cy + Math.sin(rad) * r;
+            ctx.beginPath();
+            ctx.arc(x, y, 12, 0, 2 * Math.PI);
+            ctx.fillStyle = isAlertActive ? '#f00' : '#ff0';
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(x, y, 6, 0, 2 * Math.PI);
+            ctx.fillStyle = '#fff';
+            ctx.fill();
+        }
+        ctx.beginPath();
+        ctx.arc(cx, cy, 8, 0, 2 * Math.PI);
+        ctx.fillStyle = isAlertActive ? '#f00' : '#0f0';
+        ctx.fill();
+        requestAnimationFrame(drawRadar);
+    }
+
+    document.getElementById('thresholdSlider').addEventListener('input', e => setThreshold(parseInt(e.target.value, 10)));
+    drawRadar();
+</script>
+</body>
+</html>

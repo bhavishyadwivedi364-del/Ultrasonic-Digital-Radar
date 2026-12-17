@@ -1,0 +1,14 @@
+# Arduino build/editor files
+.build/
+*.hex
+*.elf
+*.o
+*.d
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local serial captures and generated logs
+*.csv
+*.log
